@@ -238,6 +238,18 @@ class SitePulseTests(unittest.TestCase):
         self.assertEqual(logged["account"]["plan"], "pro")
         self.assertEqual(logged["audits"][0]["id"], audit_id)
 
+    def test_trust_pages_favicon_and_og_card_served(self) -> None:
+        for route, expected_text in [
+            ("/privacy", "Privacy Policy"),
+            ("/terms", "14-Day Refund Policy"),
+            ("/favicon.ico", "<svg"),
+            ("/static/favicon.svg", "<svg"),
+            ("/static/og-preview.svg", "SitePulse"),
+        ]:
+            status, _, raw = self._req("GET", route)
+            self.assertEqual(status, 200, f"Route {route} returned {status}")
+            self.assertIn(expected_text, raw.decode("utf-8"))
+
     def test_stripe_webhook_hmac_verification_and_plan_activation(self) -> None:
         status, _, raw = self._req("GET", "/api/bootstrap")
         account_id = json.loads(raw)["account"]["id"]

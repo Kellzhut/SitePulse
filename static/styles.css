@@ -1120,7 +1120,19 @@ h3 {
   font-size: 0.84rem;
 }
 
-/* Footer */
+/* Footer & Legal */
+.pricing-trust-bar {
+  margin: 1.35rem 0 0;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+}
+
+.pricing-trust-bar a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .site-footer {
   border-top: 1px solid var(--border);
   padding: 2rem 0;
@@ -1131,8 +1143,45 @@ h3 {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  align-items: center;
   gap: 0.75rem;
   font-size: 0.88rem;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.footer-links a {
+  color: var(--ink-muted);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.footer-links a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.legal-doc {
+  max-width: 780px;
+  margin-inline: auto;
+}
+
+.legal-doc h2 {
+  font-size: 1.25rem;
+  margin-top: 1.6rem;
+}
+
+.legal-doc p,
+.legal-doc li {
+  color: var(--ink-muted);
+}
+
+.legal-doc strong {
+  color: var(--ink);
 }
 
 /* Responsive */

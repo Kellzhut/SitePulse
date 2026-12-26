@@ -235,6 +235,18 @@ def make_handler(db_path: Path | None = None):
                 self._serve_static("index.html")
                 return
 
+            if path == "/privacy":
+                self._serve_static("privacy.html")
+                return
+
+            if path == "/terms":
+                self._serve_static("terms.html")
+                return
+
+            if path == "/favicon.ico":
+                self._serve_static("favicon.svg")
+                return
+
             if path.startswith("/static/"):
                 self._serve_static(path.removeprefix("/static/"))
                 return

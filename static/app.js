@@ -13,7 +13,7 @@
     leads: [],
     currentAudit: null,
     compareAudit: null,
-    activeMode: "sample",
+    activeMode: "url",
     activeFilter: "all",
     billingCycle: "monthly",
     pendingPlan: "pro",

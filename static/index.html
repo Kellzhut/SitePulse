@@ -91,11 +91,11 @@
 
         <div class="audit-card card">
           <div class="tab-bar" role="tablist" aria-label="Audit input mode">
-            <button type="button" role="tab" id="tab-sample" aria-selected="true" aria-controls="panel-sample" class="tab-btn active" data-mode="sample">
-              Instant Demo
-            </button>
-            <button type="button" role="tab" id="tab-url" aria-selected="false" aria-controls="panel-url" class="tab-btn" data-mode="url">
+            <button type="button" role="tab" id="tab-url" aria-selected="true" aria-controls="panel-url" class="tab-btn active" data-mode="url">
               Live URL
+            </button>
+            <button type="button" role="tab" id="tab-sample" aria-selected="false" aria-controls="panel-sample" class="tab-btn" data-mode="sample">
+              Try Sample
             </button>
             <button type="button" role="tab" id="tab-html" aria-selected="false" aria-controls="panel-html" class="tab-btn" data-mode="html">
               Paste HTML
@@ -103,16 +103,16 @@
           </div>
 
           <form id="audit-form" novalidate>
-            <div id="panel-sample" role="tabpanel" aria-labelledby="tab-sample" class="tab-panel">
-              <label for="sample-select" class="field-label">Choose a realistic benchmark site to audit</label>
-              <select id="sample-select" name="sample_id" class="field-input"></select>
-              <p class="field-hint">Works offline and online — great for testing scores, paywalls, and client reports immediately.</p>
+            <div id="panel-url" role="tabpanel" aria-labelledby="tab-url" class="tab-panel">
+              <label for="url-input" class="field-label">Enter your website URL</label>
+              <input id="url-input" name="url" type="url" class="field-input" placeholder="https://yourwebsite.com" autocomplete="url">
+              <p class="field-hint">Scans live HTML, speed (TTFB/LCP), SEO, accessibility, and security headers in seconds.</p>
             </div>
 
-            <div id="panel-url" role="tabpanel" aria-labelledby="tab-url" class="tab-panel hidden">
-              <label for="url-input" class="field-label">Public website URL</label>
-              <input id="url-input" name="url" type="url" class="field-input" placeholder="https://example.com" autocomplete="url">
-              <p class="field-hint">Fetches live HTML, response headers, and TTFB from any public website.</p>
+            <div id="panel-sample" role="tabpanel" aria-labelledby="tab-sample" class="tab-panel hidden">
+              <label for="sample-select" class="field-label">Choose a realistic benchmark site to audit</label>
+              <select id="sample-select" name="sample_id" class="field-input"></select>
+              <p class="field-hint">Instant demo — great for previewing scores, paywalls, and client reports right away.</p>
             </div>
 
             <div id="panel-html" role="tabpanel" aria-labelledby="tab-html" class="tab-panel hidden">

@@ -280,6 +280,15 @@ def init_db(db_path: Path | None = None) -> None:
         conn.close()
 
 
+def _is_admin_email(email: str) -> bool:
+    clean = email.strip().lower()
+    if not clean:
+        return False
+    raw = os.environ.get("ADMIN_EMAILS", "")
+    admins = {item.strip().lower() for item in raw.split(",") if item.strip()}
+    return clean in admins
+
+
 def _hydrate_account(conn: Any, is_pg: bool, acct: dict[str, Any]) -> dict[str, Any]:
     thirty_days_ago = int(time.time()) - 30 * 86400
     usage_row = _fetchone(
@@ -294,13 +303,17 @@ def _hydrate_account(conn: Any, is_pg: bool, acct: dict[str, Any]) -> dict[str, 
         "SELECT COUNT(*) AS cnt FROM leads WHERE account_id = ?",
         (acct["id"],),
     )
+    has_pw = bool(acct.get("password_hash"))
     plan_key = acct.get("plan", "free")
+    if has_pw and _is_admin_email(acct.get("email", "")):
+        plan_key = "agency"
+        acct["plan"] = "agency"
     if plan_key not in PLAN_LIMITS:
         plan_key = "free"
     acct["limits"] = PLAN_LIMITS[plan_key]
     acct["audits_this_month"] = int(usage_row["cnt"]) if usage_row else 0
     acct["leads_count"] = int(lead_row["cnt"]) if lead_row else 0
-    acct["has_password"] = bool(acct.get("password_hash"))
+    acct["has_password"] = has_pw
     return acct
 
 

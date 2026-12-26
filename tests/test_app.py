@@ -238,6 +238,23 @@ class SitePulseTests(unittest.TestCase):
         self.assertEqual(logged["account"]["plan"], "pro")
         self.assertEqual(logged["audits"][0]["id"], audit_id)
 
+    def test_admin_email_gets_free_agency_access_after_registering(self) -> None:
+        os.environ["ADMIN_EMAILS"] = "founder@sitepulse.test"
+        try:
+            self._req("GET", "/api/bootstrap")
+            status, _, raw = self._req(
+                "POST",
+                "/api/auth/register",
+                {"email": "founder@sitepulse.test", "password": "founderpassword123"},
+            )
+            self.assertEqual(status, 200)
+            acct = json.loads(raw)["account"]
+            self.assertEqual(acct["plan"], "agency")
+            self.assertTrue(acct["limits"]["code_fixes"])
+            self.assertTrue(acct["limits"]["white_label"])
+        finally:
+            os.environ.pop("ADMIN_EMAILS", None)
+
     def test_trust_pages_favicon_and_og_card_served(self) -> None:
         for route, expected_text in [
             ("/privacy", "Privacy Policy"),

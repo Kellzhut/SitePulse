@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SitePulse — Website Speed, SEO &amp; Accessibility Audit SaaS</title>
+  <meta name="description" content="Audit Core Web Vitals, SEO, WCAG accessibility, and security headers in seconds. Quantify revenue loss and export client-ready fix roadmaps.">
+  <link rel="canonical" href="https://sitepulse.app/">
+  <meta property="og:title" content="SitePulse — Turn Slow, Leaky Pages Into Paying Customers">
+  <meta property="og:description" content="Instant website performance, SEO, accessibility, and security audits with revenue-loss estimates and copy-paste fix code.">
+  <meta property="og:image" content="https://sitepulse.app/static/og-preview.svg">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "SitePulse",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Web",
+      "offers": {
+        "@type": "Offer",
+        "price": "29.00",
+        "priceCurrency": "USD"
+      }
+    }
+  </script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="SitePulse Home">
+        <span class="brand-mark" aria-hidden="true">SP</span>
+        <span class="brand-name" id="header-brand-name">SitePulse</span>
+        <span class="mode-pill" id="billing-mode-pill" title="Billing environment status">Demo Mode</span>
+      </a>
+
+      <nav class="main-nav" aria-label="Primary">
+        <a href="#audit-console">Auditor</a>
+        <a href="#results-section">Report</a>
+        <a href="#history-section">History</a>
+        <a href="#pricing-section">Pricing</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="btn btn-ghost btn-icon" id="theme-toggle" aria-label="Toggle dark mode" aria-pressed="false" title="Toggle theme">
+          <span id="theme-icon" aria-hidden="true">&#9790;</span>
+        </button>
+        <button type="button" class="btn btn-secondary" id="open-account-btn">
+          <span id="plan-badge-label">Starter</span>
+          <span class="usage-chip" id="usage-chip">0/3</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="header-upgrade-btn">Upgrade</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <div id="top"></div>
+
+    <!-- Live Status Toast / Banner -->
+    <div class="container">
+      <div id="status-banner" class="status-banner hidden" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- Hero & Instant Audit Console -->
+    <section class="hero" id="audit-console" aria-labelledby="hero-heading">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Core Web Vitals &bull; SEO &bull; WCAG A11y &bull; Security</p>
+          <h1 id="hero-heading">Turn Slow, Leaky Web Pages Into Paying Customers.</h1>
+          <p class="hero-sub">
+            Run a full technical &amp; conversion audit in seconds. Pinpoint LCP bottlenecks, SEO gaps, and accessibility failures — then show clients the exact monthly revenue at stake.
+          </p>
+          <ul class="hero-proof">
+            <li><strong>Instant fix snippets</strong> ready to paste into HTML or server headers</li>
+            <li><strong>Revenue leakage model</strong> built to close agency retainers &amp; justify fixes</li>
+            <li><strong>Stripe-ready billing</strong> with Free, Pro ($29/mo), and White-Label Agency ($79/mo) tiers</li>
+          </ul>
+        </div>
+
+        <div class="audit-card card">
+          <div class="tab-bar" role="tablist" aria-label="Audit input mode">
+            <button type="button" role="tab" id="tab-sample" aria-selected="true" aria-controls="panel-sample" class="tab-btn active" data-mode="sample">
+              Instant Demo
+            </button>
+            <button type="button" role="tab" id="tab-url" aria-selected="false" aria-controls="panel-url" class="tab-btn" data-mode="url">
+              Live URL
+            </button>
+            <button type="button" role="tab" id="tab-html" aria-selected="false" aria-controls="panel-html" class="tab-btn" data-mode="html">
+              Paste HTML
+            </button>
+          </div>
+
+          <form id="audit-form" novalidate>
+            <div id="panel-sample" role="tabpanel" aria-labelledby="tab-sample" class="tab-panel">
+              <label for="sample-select" class="field-label">Choose a realistic benchmark site to audit</label>
+              <select id="sample-select" name="sample_id" class="field-input"></select>
+              <p class="field-hint">Works offline and online — great for testing scores, paywalls, and client reports immediately.</p>
+            </div>
+
+            <div id="panel-url" role="tabpanel" aria-labelledby="tab-url" class="tab-panel hidden">
+              <label for="url-input" class="field-label">Public website URL</label>
+              <input id="url-input" name="url" type="url" class="field-input" placeholder="https://example.com" autocomplete="url">
+              <p class="field-hint">Fetches live HTML, response headers, and TTFB from any public website.</p>
+            </div>
+
+            <div id="panel-html" role="tabpanel" aria-labelledby="tab-html" class="tab-panel hidden">
+              <label for="html-label-input" class="field-label">Page or client label</label>
+              <input id="html-label-input" name="label" type="text" class="field-input" placeholder="Acme Checkout Page v2">
+              <label for="html-textarea" class="field-label mt-sm">Raw HTML markup</label>
+              <textarea id="html-textarea" name="html" rows="5" class="field-input code-input" placeholder="<!DOCTYPE html><html>..."></textarea>
+            </div>
+
+            <div id="audit-error" class="inline-error hidden" role="alert"></div>
+
+            <button type="submit" class="btn btn-primary btn-lg btn-block mt-md" id="run-audit-btn">
+              Run Free Site Audit
+            </button>
+            <p class="micro-trust" id="audit-quota-note">Starter plan includes 3 free audits/month. No credit card required.</p>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- Audit Results Dashboard -->
+    <section class="results-section container hidden" id="results-section" aria-labelledby="results-heading">
+      <div class="section-header-row">
+        <div>
+          <p class="eyebrow" id="report-brand-eyebrow">Audit Report</p>
+          <h2 id="results-heading">Executive Summary</h2>
+          <p class="muted" id="report-target-meta"></p>
+        </div>
+        <div class="report-actions">
+          <button type="button" class="btn btn-secondary" id="compare-btn">Compare</button>
+          <button type="button" class="btn btn-secondary" id="export-json-btn">Export JSON</button>
+          <button type="button" class="btn btn-primary" id="export-print-btn">Client PDF / Print</button>
+        </div>
+      </div>
+
+      <!-- Overall Grade + 4 Category Gauges -->
+      <div class="score-overview-grid">
+        <article class="card overall-card">
+          <div class="overall-ring-wrap" id="overall-gauge"></div>
+          <div class="overall-meta">
+            <span class="grade-pill" id="overall-grade">B</span>
+            <h3>Overall Health</h3>
+            <p class="muted" id="overall-verdict"></p>
+            <dl class="quick-metrics" id="quick-metrics"></dl>
+          </div>
+        </article>
+
+        <div class="category-cards" id="category-cards"></div>
+      </div>
+
+      <!-- Revenue Impact Estimator & Lead Capture -->
+      <article class="card roi-card" aria-labelledby="roi-heading">
+        <div class="roi-grid">
+          <div class="roi-controls">
+            <p class="eyebrow">Revenue Impact Estimator</p>
+            <h3 id="roi-heading">How much money are these issues costing?</h3>
+            <p class="muted">Adjust traffic and order value to quantify the monthly revenue upside of fixing performance, SEO, and UX friction.</p>
+
+            <div class="roi-inputs-grid">
+              <div>
+                <label for="roi-visitors" class="field-label">Monthly visitors</label>
+                <input id="roi-visitors" type="number" min="100" step="500" value="25000" class="field-input">
+              </div>
+              <div>
+                <label for="roi-cvr" class="field-label">Conversion rate (%)</label>
+                <input id="roi-cvr" type="number" min="0.1" max="50" step="0.1" value="2.4" class="field-input">
+              </div>
+              <div>
+                <label for="roi-aov" class="field-label">Avg. order / lead value ($)</label>
+                <input id="roi-aov" type="number" min="5" step="5" value="85" class="field-input">
+              </div>
+            </div>
+          </div>
+
+          <div class="roi-output">
+            <div class="roi-stat">
+              <span class="roi-stat-label">Est. Monthly Revenue Leaked</span>
+              <strong class="roi-stat-value danger" id="roi-monthly-loss">$0</strong>
+            </div>
+            <div class="roi-stat-row">
+              <div>
+                <span class="roi-stat-label">Annualized Upside</span>
+                <strong class="roi-stat-sub" id="roi-annual-loss">$0</strong>
+              </div>
+              <div>
+                <span class="roi-stat-label">Est. Pro Plan ROI</span>
+                <strong class="roi-stat-sub success" id="roi-multiple">0x</strong>
+              </div>
+            </div>
+
+            <form id="lead-form" class="lead-form" novalidate>
+              <label for="lead-email" class="field-label">Email this ROI summary (or capture client lead)</label>
+              <div class="lead-input-row">
+                <input id="lead-email" type="email" class="field-input" placeholder="client@company.com" autocomplete="email" required>
+                <button type="submit" class="btn btn-secondary">Save Lead</button>
+              </div>
+              <p class="field-hint" id="lead-feedback" aria-live="polite"></p>
+            </form>
+          </div>
+        </div>
+      </article>
+
+      <!-- Side-by-side Competitor Compare (Pro+) -->
+      <article class="card compare-panel hidden" id="compare-panel" aria-labelledby="compare-heading">
+        <div class="compare-header">
+          <div>
+            <p class="eyebrow">Competitor Benchmark</p>
+            <h3 id="compare-heading">Side-by-Side Comparison</h3>
+          </div>
+          <div class="compare-picker">
+            <label for="compare-select" class="sr-only">Compare against previous audit</label>
+            <select id="compare-select" class="field-input"></select>
+            <button type="button" class="btn btn-ghost" id="close-compare-btn" aria-label="Close comparison">Close</button>
+          </div>
+        </div>
+        <div id="compare-table-wrap"></div>
+      </article>
+
+      <!-- Findings & Copy-Paste Fixes -->
+      <div class="findings-header">
+        <div>
+          <h3>Prioritized Fix Roadmap</h3>
+          <p class="muted" id="findings-summary"></p>
+        </div>
+        <div class="filter-bar" role="group" aria-label="Filter audit findings">
+          <button type="button" class="filter-pill active" data-filter="all">All</button>
+          <button type="button" class="filter-pill" data-filter="critical">Critical</button>
+          <button type="button" class="filter-pill" data-filter="performance">Performance</button>
+          <button type="button" class="filter-pill" data-filter="seo">SEO</button>
+          <button type="button" class="filter-pill" data-filter="accessibility">Accessibility</button>
+          <button type="button" class="filter-pill" data-filter="security">Security</button>
+        </div>
+      </div>
+
+      <div id="issues-list" class="issues-list"></div>
+
+      <!-- Conversion Paywall CTA (visible on Free tier when issues or fixes are locked) -->
+      <article class="card paywall-banner hidden" id="paywall-banner">
+        <div>
+          <p class="eyebrow">Unlock Full Remediation</p>
+          <h3 id="paywall-title">Unlock every hidden issue &amp; copy-paste code fix</h3>
+          <p class="muted" id="paywall-copy">Upgrade to SitePulse Pro for unlimited audits, complete fix snippets, competitor comparisons, and client-ready PDF exports.</p>
+        </div>
+        <div class="paywall-actions">
+          <button type="button" class="btn btn-primary btn-lg" data-upgrade-plan="pro">Upgrade to Pro — $29/mo</button>
+          <button type="button" class="btn btn-secondary btn-lg" data-upgrade-plan="agency">Agency White-Label — $79/mo</button>
+        </div>
+      </article>
+    </section>
+
+    <!-- Audit History -->
+    <section class="container section-block" id="history-section" aria-labelledby="history-heading">
+      <div class="section-header-row">
+        <div>
+          <p class="eyebrow">Saved Snapshots</p>
+          <h2 id="history-heading">Recent Audits</h2>
+        </div>
+      </div>
+      <div class="card table-card">
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Site / Page</th>
+                <th scope="col">Grade</th>
+                <th scope="col">Perf</th>
+                <th scope="col">SEO</th>
+                <th scope="col">A11y</th>
+                <th scope="col">Security</th>
+                <th scope="col">Issues</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody">
+              <tr>
+                <td colspan="8" class="empty-cell">No audits yet. Run your first audit above to see scores and revenue impact.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pricing Section -->
+    <section class="container section-block" id="pricing-section" aria-labelledby="pricing-heading">
+      <div class="pricing-header">
+        <div>
+          <p class="eyebrow">Simple, High-ROI Pricing</p>
+          <h2 id="pricing-heading">Plans Built to Pay for Themselves on Day One</h2>
+          <p class="muted">Start free, upgrade with 1 click. Ready for real Stripe Checkout subscriptions.</p>
+        </div>
+        <div class="billing-toggle" role="group" aria-label="Billing interval">
+          <button type="button" class="toggle-opt active" data-cycle="monthly" id="cycle-monthly-btn">Monthly</button>
+          <button type="button" class="toggle-opt" data-cycle="annual" id="cycle-annual-btn">Annual <span class="save-badge">Save 20%</span></button>
+        </div>
+      </div>
+
+      <div class="pricing-grid">
+        <article class="card price-card">
+          <p class="plan-tier">Starter</p>
+          <p class="price-figure"><span class="price-amount">$0</span><span class="price-unit">/mo</span></p>
+          <p class="muted">Test the auditor and uncover your top 3 conversion blockers.</p>
+          <ul class="feature-list">
+            <li>3 website audits per month</li>
+            <li>Performance, SEO, A11y &amp; Security scores</li>
+            <li>Interactive revenue leakage calculator</li>
+            <li>Top 3 prioritized findings</li>
+          </ul>
+          <button type="button" class="btn btn-secondary btn-block" id="plan-btn-free" disabled>Current Starter Tier</button>
+        </article>
+
+        <article class="card price-card featured">
+          <div class="popular-tag">Most Popular</div>
+          <p class="plan-tier">Pro</p>
+          <p class="price-figure"><span class="price-amount" id="price-pro">$29</span><span class="price-unit">/mo</span></p>
+          <p class="muted">For indie founders &amp; growth teams fixing real Core Web Vitals and SEO leaks.</p>
+          <ul class="feature-list">
+            <li>Unlimited live URL &amp; HTML audits</li>
+            <li>Every issue unlocked + copy-paste fix code</li>
+            <li>Side-by-side competitor comparison</li>
+            <li>Printable PDF &amp; JSON report exports</li>
+          </ul>
+          <button type="button" class="btn btn-primary btn-block" data-upgrade-plan="pro" id="plan-btn-pro">Upgrade to Pro</button>
+        </article>
+
+        <article class="card price-card">
+          <p class="plan-tier">Agency</p>
+          <p class="price-figure"><span class="price-amount" id="price-agency">$79</span><span class="price-unit">/mo</span></p>
+          <p class="muted">Sell high-ticket website optimization retainers with white-label audit reports.</p>
+          <ul class="feature-list">
+            <li>Everything in Pro, unlimited</li>
+            <li>White-label custom agency name &amp; tagline on reports</li>
+            <li>Built-in prospect lead capture inbox</li>
+            <li>Client-ready executive print &amp; PDF exports</li>
+          </ul>
+          <button type="button" class="btn btn-secondary btn-block" data-upgrade-plan="agency" id="plan-btn-agency">Upgrade to Agency</button>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>SitePulse</strong> — Website Performance, SEO &amp; Accessibility Micro-SaaS.</p>
+      <p class="muted">Built with semantic HTML, zero render-blocking scripts, SQLite persistence, and Stripe Checkout + Webhook support.</p>
+    </div>
+  </footer>
+
+  <!-- Native <dialog> Checkout Modal -->
+  <dialog id="checkout-dialog" class="modal-dialog" aria-labelledby="checkout-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow" id="checkout-mode-label">Checkout</p>
+          <h2 id="checkout-title">Upgrade Plan</h2>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="checkout-dialog" aria-label="Close checkout modal">&times;</button>
+      </div>
+
+      <div class="checkout-summary" id="checkout-summary"></div>
+
+      <form id="checkout-form" novalidate>
+        <label for="checkout-email" class="field-label">Billing &amp; receipt email</label>
+        <input id="checkout-email" type="email" class="field-input" placeholder="founder@yourdomain.com" autocomplete="email" required>
+
+        <div id="checkout-demo-note" class="info-box mt-sm hidden">
+          <strong>Local Demo Checkout Active:</strong> No Stripe API key is configured in <code>.env</code> yet, so clicking below simulates a successful Stripe subscription and unlocks all features immediately. Add <code>STRIPE_SECRET_KEY</code> and Price IDs to accept live credit cards.
+        </div>
+
+        <div id="checkout-error" class="inline-error hidden" role="alert"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-dialog="checkout-dialog">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="checkout-submit-btn">Complete Upgrade</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Native <dialog> Account, White-Label & Stripe Setup Modal -->
+  <dialog id="account-dialog" class="modal-dialog modal-lg" aria-labelledby="account-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">Workspace &amp; Monetization</p>
+          <h2 id="account-title">Account, Agency Branding &amp; Stripe Status</h2>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="account-dialog" aria-label="Close account settings">&times;</button>
+      </div>
+
+      <div class="account-grid">
+        <section class="account-panel">
+          <h3>Subscription &amp; Billing</h3>
+          <p class="muted" id="account-plan-summary"></p>
+          <div class="btn-row mt-sm">
+            <button type="button" class="btn btn-primary" id="account-upgrade-pro-btn" data-upgrade-plan="pro">Switch to Pro</button>
+            <button type="button" class="btn btn-secondary" id="account-upgrade-agency-btn" data-upgrade-plan="agency">Switch to Agency</button>
+            <button type="button" class="btn btn-ghost hidden" id="account-portal-btn">Stripe Billing Portal</button>
+            <button type="button" class="btn btn-ghost hidden" id="account-downgrade-btn">Reset to Starter (Demo)</button>
+          </div>
+
+          <h3 class="mt-lg">Stripe Go-Live Checklist</h3>
+          <ul class="checklist" id="stripe-checklist"></ul>
+        </section>
+
+        <section class="account-panel">
+          <h3>Profile &amp; White-Label Branding</h3>
+          <form id="account-form" novalidate>
+            <label for="acct-email" class="field-label">Account email</label>
+            <input id="acct-email" type="email" class="field-input" placeholder="you@studio.com" autocomplete="email">
+
+            <div id="agency-branding-fields" class="mt-sm">
+              <label for="acct-agency-name" class="field-label">White-label agency name (Agency tier)</label>
+              <input id="acct-agency-name" type="text" class="field-input" placeholder="Northstar Digital Studio">
+
+              <label for="acct-agency-tagline" class="field-label mt-sm">Client report tagline</label>
+              <input id="acct-agency-tagline" type="text" class="field-input" placeholder="Prepared by Northstar Performance &amp; SEO Team">
+            </div>
+
+            <div id="account-feedback" class="field-hint mt-sm" aria-live="polite"></div>
+            <button type="submit" class="btn btn-primary mt-sm">Save Settings</button>
+          </form>
+
+          <h3 class="mt-lg">Captured Prospect Leads (<span id="leads-count-badge">0</span>)</h3>
+          <div class="leads-list" id="leads-list"></div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

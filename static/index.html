@@ -48,6 +48,7 @@
         <button type="button" class="btn btn-ghost btn-icon" id="theme-toggle" aria-label="Toggle dark mode" aria-pressed="false" title="Toggle theme">
           <span id="theme-icon" aria-hidden="true">&#9790;</span>
         </button>
+        <button type="button" class="btn btn-ghost" id="open-auth-btn">Sign In</button>
         <button type="button" class="btn btn-secondary" id="open-account-btn">
           <span id="plan-badge-label">Starter</span>
           <span class="usage-chip" id="usage-chip">0/3</span>
@@ -384,6 +385,41 @@
     </div>
   </dialog>
 
+  <!-- Native <dialog> Customer Sign In / Create Account Modal -->
+  <dialog id="auth-dialog" class="modal-dialog" aria-labelledby="auth-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">Customer Access</p>
+          <h2 id="auth-title">Sign In or Save Your Account</h2>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="auth-dialog" aria-label="Close sign in dialog">&times;</button>
+      </div>
+
+      <div class="tab-bar" role="tablist" aria-label="Authentication mode" style="grid-template-columns:repeat(2,1fr)">
+        <button type="button" role="tab" id="auth-tab-register" aria-selected="true" class="tab-btn active" data-auth-mode="register">Create Account</button>
+        <button type="button" role="tab" id="auth-tab-login" aria-selected="false" class="tab-btn" data-auth-mode="login">Sign In</button>
+      </div>
+
+      <form id="auth-form" novalidate>
+        <p class="muted" id="auth-helper-text">Save a password to keep your audits and Pro/Agency subscription accessible from any browser or device.</p>
+
+        <label for="auth-email" class="field-label mt-sm">Work email</label>
+        <input id="auth-email" type="email" class="field-input" placeholder="you@company.com" autocomplete="email" required>
+
+        <label for="auth-password" class="field-label mt-sm">Password (min 8 characters)</label>
+        <input id="auth-password" type="password" class="field-input" placeholder="••••••••" autocomplete="new-password" minlength="8" required>
+
+        <div id="auth-error" class="inline-error hidden" role="alert"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-dialog="auth-dialog">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="auth-submit-btn">Create Account</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
   <!-- Native <dialog> Account, White-Label & Stripe Setup Modal -->
   <dialog id="account-dialog" class="modal-dialog modal-lg" aria-labelledby="account-title">
     <div class="modal-content">
@@ -404,9 +440,10 @@
             <button type="button" class="btn btn-secondary" id="account-upgrade-agency-btn" data-upgrade-plan="agency">Switch to Agency</button>
             <button type="button" class="btn btn-ghost hidden" id="account-portal-btn">Stripe Billing Portal</button>
             <button type="button" class="btn btn-ghost hidden" id="account-downgrade-btn">Reset to Starter (Demo)</button>
+            <button type="button" class="btn btn-ghost hidden" id="account-logout-btn">Sign Out</button>
           </div>
 
-          <h3 class="mt-lg">Stripe Go-Live Checklist</h3>
+          <h3 class="mt-lg">Infrastructure &amp; Stripe Status</h3>
           <ul class="checklist" id="stripe-checklist"></ul>
         </section>
 

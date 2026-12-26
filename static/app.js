@@ -7,6 +7,7 @@
     account: null,
     plans: null,
     billing: { mode: "demo" },
+    database: { engine: "sqlite", persistent: false },
     samples: [],
     audits: [],
     leads: [],
@@ -16,6 +17,7 @@
     activeFilter: "all",
     billingCycle: "monthly",
     pendingPlan: "pro",
+    authMode: "register",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -172,6 +174,12 @@
     $("acct-agency-name").disabled = !isAgency;
     $("acct-agency-tagline").disabled = !isAgency;
 
+    // Auth button & sign out visibility
+    const signedIn = Boolean(acct.has_password);
+    $("open-auth-btn").textContent = signedIn ? "Switch Account" : "Sign In";
+    $("open-auth-btn").classList.toggle("hidden", signedIn);
+    $("account-logout-btn").classList.toggle("hidden", !signedIn);
+
     $("account-downgrade-btn").classList.toggle(
       "hidden",
       !(acct.plan !== "free" && state.billing?.mode === "demo")
@@ -187,18 +195,26 @@
 
   function renderStripeChecklist() {
     const b = state.billing || {};
+    const db = state.database || {};
+    const dbLabel =
+      db.engine === "postgres"
+        ? "PostgreSQL (Persistent)"
+        : db.persistent
+        ? "SQLite (Persistent Disk)"
+        : "SQLite (Local / Ephemeral)";
     const items = [
-      ["STRIPE_SECRET_KEY", b.has_secret_key],
-      ["STRIPE_WEBHOOK_SECRET", b.has_webhook_secret],
-      ["STRIPE_PRICE_ID_PRO_MONTHLY", b.has_pro_price],
-      ["STRIPE_PRICE_ID_AGENCY_MONTHLY", b.has_agency_price],
+      ["DATABASE_URL", db.engine === "postgres" || db.persistent, dbLabel],
+      ["STRIPE_SECRET_KEY", b.has_secret_key, b.has_secret_key ? "Configured" : "Not set (Demo)"],
+      ["STRIPE_WEBHOOK_SECRET", b.has_webhook_secret, b.has_webhook_secret ? "Configured" : "Not set (Demo)"],
+      ["STRIPE_PRICE_ID_PRO_MONTHLY", b.has_pro_price, b.has_pro_price ? "Configured" : "Not set (Demo)"],
+      ["STRIPE_PRICE_ID_AGENCY_MONTHLY", b.has_agency_price, b.has_agency_price ? "Configured" : "Not set (Demo)"],
     ];
     $("stripe-checklist").innerHTML = items
       .map(
-        ([k, ok]) =>
+        ([k, ok, label]) =>
           `<li><code>${escapeHtml(k)}</code><span style="color:${
             ok ? "var(--success)" : "var(--ink-muted)"
-          };font-weight:700">${ok ? "Configured" : "Not set (Demo)"}</span></li>`
+          };font-weight:700">${escapeHtml(label)}</span></li>`
       )
       .join("");
   }
@@ -781,10 +797,93 @@
     $("header-upgrade-btn").addEventListener("click", () => {
       openCheckoutDialog(state.account?.plan === "pro" ? "agency" : "pro");
     });
+    $("open-auth-btn").addEventListener("click", () => {
+      $("auth-email").value = state.account?.email || "";
+      $("auth-password").value = "";
+      $("auth-error").classList.add("hidden");
+      $("auth-dialog").showModal();
+    });
     $("open-account-btn").addEventListener("click", () => {
       renderAccountUI();
       $("account-feedback").textContent = "";
       $("account-dialog").showModal();
+    });
+
+    // Auth modal tabs & form
+    document.querySelectorAll("[data-auth-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.authMode = btn.dataset.authMode;
+        const isRegister = state.authMode === "register";
+        document.querySelectorAll("[data-auth-mode]").forEach((b) => {
+          const active = b.dataset.authMode === state.authMode;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-selected", String(active));
+        });
+        $("auth-helper-text").textContent = isRegister
+          ? "Save a password to keep your audits and Pro/Agency subscription accessible from any browser or device."
+          : "Sign in with your email and password to restore your saved audits and Pro/Agency plan.";
+        $("auth-submit-btn").textContent = isRegister ? "Create Account" : "Sign In";
+        $("auth-password").setAttribute("autocomplete", isRegister ? "new-password" : "current-password");
+        $("auth-error").classList.add("hidden");
+      });
+    });
+
+    $("auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("auth-error");
+      errEl.classList.add("hidden");
+      const email = $("auth-email").value.trim();
+      const password = $("auth-password").value;
+      const endpoint = state.authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const submitBtn = $("auth-submit-btn");
+      submitBtn.disabled = true;
+      try {
+        const res = await api(endpoint, {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        });
+        state.account = res.account;
+        state.audits = res.audits || [];
+        state.leads = res.leads || [];
+        renderAccountUI();
+        renderHistory();
+        $("auth-dialog").close();
+        showBanner(
+          state.authMode === "register"
+            ? `Account created for ${state.account.email}. Your workspace & subscription are saved!`
+            : `Signed in as ${state.account.email} (${state.account.limits.name} plan).`,
+          "success"
+        );
+        if (state.currentAudit?.id) {
+          const exists = state.audits.some((a) => a.id === state.currentAudit.id);
+          if (!exists) {
+            state.currentAudit = null;
+            $("results-section").classList.add("hidden");
+          }
+        }
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    $("account-logout-btn").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/auth/logout", { method: "POST", body: "{}" });
+        state.account = res.account;
+        state.audits = [];
+        state.leads = [];
+        state.currentAudit = null;
+        $("results-section").classList.add("hidden");
+        renderAccountUI();
+        renderHistory();
+        $("account-dialog").close();
+        showBanner("Signed out cleanly. You are now browsing as a guest.", "info");
+      } catch (err) {
+        showBanner(err.message, "error");
+      }
     });
 
     // Checkout form
@@ -845,6 +944,7 @@
 
     setupDialog("checkout-dialog");
     setupDialog("account-dialog");
+    setupDialog("auth-dialog");
   }
 
   /* ---------------- Bootstrap ---------------- */
@@ -858,6 +958,7 @@
       state.account = data.account;
       state.plans = data.plans;
       state.billing = data.billing;
+      state.database = data.database || { engine: "sqlite", persistent: false };
       state.samples = data.samples || [];
       state.audits = data.audits || [];
       state.leads = data.leads || [];
@@ -882,8 +983,11 @@
             if (verified.activated && verified.account) {
               state.account = verified.account;
               renderAccountUI();
+              const pwTip = state.account.has_password
+                ? ""
+                : " Click 'Sign In' -> Create Account to save a password so you can access your plan from any device.";
               showBanner(
-                `Payment confirmed! SitePulse ${state.account.limits.name} is now active.`,
+                `Payment confirmed! SitePulse ${state.account.limits.name} is now active.${pwTip}`,
                 "success"
               );
               window.history.replaceState({}, "", "/");

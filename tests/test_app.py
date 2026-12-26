@@ -177,6 +177,67 @@ class SitePulseTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(json.loads(raw)["leads"]), 1)
 
+    def test_customer_register_logout_login_preserves_pro_plan_and_audits(self) -> None:
+        # Start as guest, run an audit, upgrade to Pro
+        self._req("GET", "/api/bootstrap")
+        status, _, raw = self._req("POST", "/api/audit", {"mode": "sample", "sample_id": "shopflow"})
+        self.assertEqual(status, 200)
+        audit_id = json.loads(raw)["audit"]["id"]
+
+        status, _, _ = self._req(
+            "POST",
+            "/api/checkout/demo-complete",
+            {"plan": "pro", "billing_cycle": "monthly", "email": "owner@brand.co"},
+        )
+        self.assertEqual(status, 200)
+
+        # Register email + password -> keeps Pro plan & audit history
+        status, _, raw = self._req(
+            "POST",
+            "/api/auth/register",
+            {"email": "owner@brand.co", "password": "strongpassword123"},
+        )
+        self.assertEqual(status, 200)
+        reg = json.loads(raw)
+        self.assertTrue(reg["account"]["has_password"])
+        self.assertEqual(reg["account"]["plan"], "pro")
+        self.assertEqual(len(reg["audits"]), 1)
+
+        # Logout -> becomes fresh guest Starter account
+        status, _, raw = self._req("POST", "/api/auth/logout", {})
+        self.assertEqual(status, 200)
+        out = json.loads(raw)
+        self.assertEqual(out["account"]["plan"], "free")
+        self.assertFalse(out["account"]["has_password"])
+        self.assertEqual(len(out["audits"]), 0)
+
+        # Duplicate registration rejected
+        status, _, _ = self._req(
+            "POST",
+            "/api/auth/register",
+            {"email": "owner@brand.co", "password": "anotherpassword"},
+        )
+        self.assertEqual(status, 409)
+
+        # Wrong password rejected
+        status, _, _ = self._req(
+            "POST",
+            "/api/auth/login",
+            {"email": "owner@brand.co", "password": "wrongpassword"},
+        )
+        self.assertEqual(status, 401)
+
+        # Correct login restores Pro plan & saved audit!
+        status, _, raw = self._req(
+            "POST",
+            "/api/auth/login",
+            {"email": "owner@brand.co", "password": "strongpassword123"},
+        )
+        self.assertEqual(status, 200)
+        logged = json.loads(raw)
+        self.assertEqual(logged["account"]["plan"], "pro")
+        self.assertEqual(logged["audits"][0]["id"], audit_id)
+
     def test_stripe_webhook_hmac_verification_and_plan_activation(self) -> None:
         status, _, raw = self._req("GET", "/api/bootstrap")
         account_id = json.loads(raw)["account"]["id"]

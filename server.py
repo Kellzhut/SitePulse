@@ -24,11 +24,14 @@ from billing import (
 )
 from db import (
     PLAN_LIMITS,
+    authenticate_account,
+    db_backend_status,
     get_audit,
     get_or_create_account,
     init_db,
     list_audits,
     list_leads,
+    register_account,
     save_audit,
     save_lead,
     update_account,
@@ -68,6 +71,7 @@ def _sanitize_account(acct: dict[str, Any]) -> dict[str, Any]:
         "audits_this_month": acct["audits_this_month"],
         "leads_count": acct["leads_count"],
         "has_stripe_customer": bool(acct.get("stripe_customer_id")),
+        "has_password": bool(acct.get("has_password") or acct.get("password_hash")),
     }
 
 
@@ -176,7 +180,15 @@ def make_handler(db_path: Path | None = None):
             path = parsed.path
 
             if path == "/api/health":
-                self._send_json(200, {"ok": True, "service": "sitepulse", "billing": stripe_status()})
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "service": "sitepulse",
+                        "billing": stripe_status(),
+                        "database": db_backend_status(db_path),
+                    },
+                )
                 return
 
             if path == "/api/bootstrap":
@@ -196,6 +208,7 @@ def make_handler(db_path: Path | None = None):
                     "account": _sanitize_account(acct),
                     "plans": PLAN_LIMITS,
                     "billing": stripe_status(),
+                    "database": db_backend_status(db_path),
                     "samples": samples,
                     "audits": list_audits(acct["id"], limit=20, db_path=db_path),
                     "leads": list_leads(acct["id"], limit=50, db_path=db_path),
@@ -251,6 +264,68 @@ def make_handler(db_path: Path | None = None):
                 body = self._read_json()
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)}, set_session=cookie_out)
+                return
+
+            if path == "/api/auth/register":
+                email = str(body.get("email", "")).strip()
+                password = str(body.get("password", ""))
+                if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+                    self._send_json(400, {"error": "Please enter a valid email address."}, set_session=cookie_out)
+                    return
+                if len(password) < 8:
+                    self._send_json(400, {"error": "Password must be at least 8 characters long."}, set_session=cookie_out)
+                    return
+                try:
+                    registered = register_account(acct["id"], email=email, password=password, db_path=db_path)
+                except ValueError as exc:
+                    self._send_json(409, {"error": str(exc)}, set_session=cookie_out)
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "account": _sanitize_account(registered),
+                        "audits": list_audits(registered["id"], limit=20, db_path=db_path),
+                        "leads": list_leads(registered["id"], limit=50, db_path=db_path),
+                    },
+                    set_session=registered["session_token"],
+                )
+                return
+
+            if path == "/api/auth/login":
+                email = str(body.get("email", "")).strip()
+                password = str(body.get("password", ""))
+                if not email or not password:
+                    self._send_json(400, {"error": "Email and password are required."}, set_session=cookie_out)
+                    return
+                authed = authenticate_account(email, password, db_path=db_path)
+                if not authed:
+                    self._send_json(401, {"error": "Invalid email or password."}, set_session=cookie_out)
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "account": _sanitize_account(authed),
+                        "audits": list_audits(authed["id"], limit=20, db_path=db_path),
+                        "leads": list_leads(authed["id"], limit=50, db_path=db_path),
+                    },
+                    set_session=authed["session_token"],
+                )
+                return
+
+            if path == "/api/auth/logout":
+                fresh = get_or_create_account(None, db_path=db_path)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "account": _sanitize_account(fresh),
+                        "audits": [],
+                        "leads": [],
+                    },
+                    set_session=fresh["session_token"],
+                )
                 return
 
             if path == "/api/audit":

@@ -1,10 +1,12 @@
-"""Zero-dependency transactional email sender (Resend API or SMTP) for password resets."""
+"""Zero-dependency transactional email sender (Brevo HTTPS API, Resend HTTPS API, or SMTP)."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import smtplib
+import socket
 import ssl
 import urllib.error
 import urllib.request
@@ -12,25 +14,42 @@ from email.message import EmailMessage
 from typing import Any
 
 
+def _parse_from_header(raw_from: str) -> tuple[str, str]:
+    """Split 'SitePulse <sitepulse4u@gmail.com>' into ('SitePulse', 'sitepulse4u@gmail.com')."""
+    match = re.match(r"^\s*(.*?)\s*<([^>]+)>\s*$", raw_from or "")
+    if match:
+        name = match.group(1).strip().strip('"') or "SitePulse"
+        addr = match.group(2).strip()
+        return name, addr
+    cleaned = (raw_from or "").strip()
+    return "SitePulse", cleaned
+
+
 def mailer_status() -> dict[str, Any]:
+    has_brevo = bool(os.environ.get("BREVO_API_KEY", "").strip())
     has_resend = bool(os.environ.get("RESEND_API_KEY", "").strip())
     has_smtp = bool(
         os.environ.get("SMTP_HOST", "").strip()
         and os.environ.get("SMTP_USER", "").strip()
         and os.environ.get("SMTP_PASS", "").strip()
     )
-    provider = "resend" if has_resend else ("smtp" if has_smtp else "none")
+    provider = "brevo" if has_brevo else ("resend" if has_resend else ("smtp" if has_smtp else "none"))
     return {
-        "configured": has_resend or has_smtp,
+        "configured": has_brevo or has_resend or has_smtp,
         "provider": provider,
         "has_admin_reset_key": len(os.environ.get("ADMIN_RESET_KEY", "").strip()) >= 12,
     }
 
 
 def send_password_reset_email(*, to_email: str, reset_url: str) -> dict[str, Any]:
-    """Send a password reset link via Resend HTTP API or SMTP (stdlib only)."""
+    """Send a password reset link via Brevo HTTPS API, Resend HTTPS API, or SMTP (stdlib only)."""
+    brevo_key = os.environ.get("BREVO_API_KEY", "").strip()
     resend_key = os.environ.get("RESEND_API_KEY", "").strip()
-    mail_from = os.environ.get("MAIL_FROM", "").strip() or os.environ.get("SMTP_USER", "").strip() or "SitePulse <onboarding@resend.dev>"
+    mail_from = (
+        os.environ.get("MAIL_FROM", "").strip()
+        or os.environ.get("SMTP_USER", "").strip()
+        or "SitePulse <onboarding@resend.dev>"
+    )
 
     subject = "Reset your SitePulse password"
     text_body = (
@@ -48,6 +67,38 @@ def send_password_reset_email(*, to_email: str, reset_url: str) -> dict[str, Any
         "<p style='font-size:13px;color:#64748b'>If you didn't request a password reset, you can safely ignore this email.</p>"
         "</div>"
     )
+
+    if brevo_key:
+        sender_name, sender_email = _parse_from_header(mail_from)
+        if not sender_email or "@" not in sender_email:
+            raise RuntimeError("Set MAIL_FROM (e.g. SitePulse <sitepulse4u@gmail.com>) to send via Brevo.")
+        payload = json.dumps(
+            {
+                "sender": {"name": sender_name, "email": sender_email},
+                "to": [{"email": to_email}],
+                "subject": subject,
+                "textContent": text_body,
+                "htmlContent": html_body,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.brevo.com/v3/smtp/email",
+            data=payload,
+            method="POST",
+            headers={
+                "api-key": brevo_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": "SitePulse/1.0",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                return {"sent": True, "provider": "brevo", "id": data.get("messageId", "")}
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Brevo email error ({exc.code}): {err_body}") from exc
 
     if resend_key:
         payload = json.dumps(
@@ -90,13 +141,27 @@ def send_password_reset_email(*, to_email: str, reset_url: str) -> dict[str, Any
         msg.set_content(text_body)
         msg.add_alternative(html_body, subtype="html")
 
+        # Prefer IPv4 address to avoid IPv6 'Network is unreachable' on IPv4-only hosts
+        target_host = smtp_host
+        try:
+            infos = socket.getaddrinfo(smtp_host, smtp_port, socket.AF_INET, socket.SOCK_STREAM)
+            if infos:
+                target_host = infos[0][4][0]
+        except OSError:
+            pass
+
         ctx = ssl.create_default_context()
         if smtp_port == 465:
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, context=ctx, timeout=12) as server:
+            server = smtplib.SMTP_SSL(timeout=12, context=ctx)
+            server._host = smtp_host  # Preserve SNI hostname when connecting via IPv4
+            with server:
+                server.connect(target_host, smtp_port)
                 server.login(smtp_user, smtp_pass)
                 server.send_message(msg)
         else:
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as server:
+            with smtplib.SMTP(timeout=12) as server:
+                server.connect(target_host, smtp_port)
+                server._host = smtp_host
                 server.starttls(context=ctx)
                 server.login(smtp_user, smtp_pass)
                 server.send_message(msg)

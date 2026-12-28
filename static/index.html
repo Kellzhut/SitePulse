@@ -423,11 +423,83 @@
         <label for="auth-password" class="field-label mt-sm">Password (min 8 characters)</label>
         <input id="auth-password" type="password" class="field-input" placeholder="••••••••" autocomplete="new-password" minlength="8" required>
 
+        <div id="forgot-link-row" class="mt-sm hidden" style="text-align:right">
+          <button type="button" class="btn btn-ghost" id="open-forgot-btn" style="min-height:36px;padding:0.2rem 0.5rem;font-size:0.86rem;color:var(--accent)">Forgot password?</button>
+        </div>
+
         <div id="auth-error" class="inline-error hidden" role="alert"></div>
 
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" data-close-dialog="auth-dialog">Cancel</button>
           <button type="submit" class="btn btn-primary" id="auth-submit-btn">Create Account</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Native <dialog> Forgot / Reset Password Modal -->
+  <dialog id="reset-dialog" class="modal-dialog" aria-labelledby="reset-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <p class="eyebrow">Account Recovery</p>
+          <h2 id="reset-title">Reset Your Password</h2>
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="reset-dialog" aria-label="Close password reset dialog">&times;</button>
+      </div>
+
+      <!-- Mode Switcher (hidden when redeeming an email ?reset_token link) -->
+      <div id="reset-mode-tabs" class="tab-bar" role="tablist" aria-label="Password reset method" style="grid-template-columns:repeat(2,1fr)">
+        <button type="button" role="tab" id="reset-tab-email" aria-selected="true" class="tab-btn active" data-reset-mode="email">Email Reset Link</button>
+        <button type="button" role="tab" id="reset-tab-recovery" aria-selected="false" class="tab-btn" data-reset-mode="recovery">Owner Recovery Key</button>
+      </div>
+
+      <!-- 1. Request Email Reset Link -->
+      <form id="forgot-email-form" novalidate>
+        <p class="muted">Enter your account email and we'll send a one-time link to set a new password (expires in 30 minutes).</p>
+        <label for="forgot-email-input" class="field-label mt-sm">Account email</label>
+        <input id="forgot-email-input" type="email" class="field-input" placeholder="you@company.com" autocomplete="email" required>
+        <div id="forgot-email-error" class="inline-error hidden" role="alert"></div>
+        <div id="forgot-email-success" class="info-box mt-sm hidden" role="status" aria-live="polite"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-dialog="reset-dialog">Close</button>
+          <button type="submit" class="btn btn-primary" id="forgot-email-submit-btn">Send Reset Link</button>
+        </div>
+      </form>
+
+      <!-- 2. Owner Recovery Key Reset (uses ADMIN_RESET_KEY in Render) -->
+      <form id="admin-reset-form" class="hidden" novalidate>
+        <p class="muted">Reset an account password immediately using the <code>ADMIN_RESET_KEY</code> configured in your server environment.</p>
+        <label for="admin-reset-email" class="field-label mt-sm">Account email</label>
+        <input id="admin-reset-email" type="email" class="field-input" placeholder="you@company.com" autocomplete="email" required>
+
+        <label for="admin-reset-key" class="field-label mt-sm">Recovery key</label>
+        <input id="admin-reset-key" type="password" class="field-input" placeholder="Your ADMIN_RESET_KEY" autocomplete="off" required>
+
+        <label for="admin-reset-password" class="field-label mt-sm">New password (min 8 characters)</label>
+        <input id="admin-reset-password" type="password" class="field-input" placeholder="••••••••" autocomplete="new-password" minlength="8" required>
+
+        <div id="admin-reset-error" class="inline-error hidden" role="alert"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-dialog="reset-dialog">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="admin-reset-submit-btn">Reset &amp; Sign In</button>
+        </div>
+      </form>
+
+      <!-- 3. Redeem Email Reset Token (?reset_token=...) -->
+      <form id="redeem-reset-form" class="hidden" novalidate>
+        <p class="muted">Choose a new password for your SitePulse account.</p>
+        <input id="redeem-reset-token" type="hidden">
+        <label for="redeem-new-password" class="field-label mt-sm">New password (min 8 characters)</label>
+        <input id="redeem-new-password" type="password" class="field-input" placeholder="••••••••" autocomplete="new-password" minlength="8" required>
+
+        <label for="redeem-confirm-password" class="field-label mt-sm">Confirm new password</label>
+        <input id="redeem-confirm-password" type="password" class="field-input" placeholder="••••••••" autocomplete="new-password" minlength="8" required>
+
+        <div id="redeem-reset-error" class="inline-error hidden" role="alert"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-dialog="reset-dialog">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="redeem-reset-submit-btn">Save New Password</button>
         </div>
       </form>
     </div>

@@ -8,6 +8,7 @@
     plans: null,
     billing: { mode: "demo" },
     database: { engine: "sqlite", persistent: false },
+    mailer: { configured: false, provider: "none", has_admin_reset_key: false },
     samples: [],
     audits: [],
     leads: [],
@@ -196,14 +197,21 @@
   function renderStripeChecklist() {
     const b = state.billing || {};
     const db = state.database || {};
+    const m = state.mailer || {};
     const dbLabel =
       db.engine === "postgres"
         ? "PostgreSQL (Persistent)"
         : db.persistent
         ? "SQLite (Persistent Disk)"
         : "SQLite (Local / Ephemeral)";
+    const mailLabel = m.configured
+      ? `Active (${m.provider.toUpperCase()})`
+      : m.has_admin_reset_key
+      ? "Recovery Key Active"
+      : "Not set (Optional)";
     const items = [
       ["DATABASE_URL", db.engine === "postgres" || db.persistent, dbLabel],
+      ["PASSWORD_RESET_MAIL", m.configured || m.has_admin_reset_key, mailLabel],
       ["STRIPE_SECRET_KEY", b.has_secret_key, b.has_secret_key ? "Configured" : "Not set (Demo)"],
       ["STRIPE_WEBHOOK_SECRET", b.has_webhook_secret, b.has_webhook_secret ? "Configured" : "Not set (Demo)"],
       ["STRIPE_PRICE_ID_PRO_MONTHLY", b.has_pro_price, b.has_pro_price ? "Configured" : "Not set (Demo)"],
@@ -824,9 +832,140 @@
           : "Sign in with your email and password to restore your saved audits and Pro/Agency plan.";
         $("auth-submit-btn").textContent = isRegister ? "Create Account" : "Sign In";
         $("auth-password").setAttribute("autocomplete", isRegister ? "new-password" : "current-password");
+        $("forgot-link-row").classList.toggle("hidden", isRegister);
         $("auth-error").classList.add("hidden");
       });
     });
+
+    function showResetMode(mode) {
+      $("reset-mode-tabs").classList.toggle("hidden", mode === "token");
+      $("forgot-email-form").classList.toggle("hidden", mode !== "email");
+      $("admin-reset-form").classList.toggle("hidden", mode !== "recovery");
+      $("redeem-reset-form").classList.toggle("hidden", mode !== "token");
+      document.querySelectorAll("[data-reset-mode]").forEach((b) => {
+        const active = b.dataset.resetMode === mode;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      $("forgot-email-error").classList.add("hidden");
+      $("forgot-email-success").classList.add("hidden");
+      $("admin-reset-error").classList.add("hidden");
+      $("redeem-reset-error").classList.add("hidden");
+    }
+
+    $("open-forgot-btn").addEventListener("click", () => {
+      const prefill = $("auth-email").value.trim() || state.account?.email || "";
+      $("auth-dialog").close();
+      $("forgot-email-input").value = prefill;
+      $("admin-reset-email").value = prefill;
+      $("admin-reset-key").value = "";
+      $("admin-reset-password").value = "";
+      const defaultMode = !state.mailer?.configured && state.mailer?.has_admin_reset_key ? "recovery" : "email";
+      showResetMode(defaultMode);
+      $("reset-dialog").showModal();
+    });
+
+    document.querySelectorAll("[data-reset-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => showResetMode(btn.dataset.resetMode));
+    });
+
+    $("forgot-email-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("forgot-email-error");
+      const okEl = $("forgot-email-success");
+      errEl.classList.add("hidden");
+      okEl.classList.add("hidden");
+      const btn = $("forgot-email-submit-btn");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/auth/forgot-password", {
+          method: "POST",
+          body: JSON.stringify({ email: $("forgot-email-input").value.trim() }),
+        });
+        okEl.textContent = res.message || "Reset link sent!";
+        okEl.classList.remove("hidden");
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("admin-reset-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("admin-reset-error");
+      errEl.classList.add("hidden");
+      const btn = $("admin-reset-submit-btn");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/auth/admin-reset", {
+          method: "POST",
+          body: JSON.stringify({
+            email: $("admin-reset-email").value.trim(),
+            recovery_key: $("admin-reset-key").value.trim(),
+            password: $("admin-reset-password").value,
+          }),
+        });
+        state.account = res.account;
+        state.audits = res.audits || [];
+        state.leads = res.leads || [];
+        renderAccountUI();
+        renderHistory();
+        $("reset-dialog").close();
+        showBanner(`Password updated! You are signed in as ${state.account.email} (${state.account.limits.name}).`, "success");
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("redeem-reset-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("redeem-reset-error");
+      errEl.classList.add("hidden");
+      const pw = $("redeem-new-password").value;
+      const confirmPw = $("redeem-confirm-password").value;
+      if (pw !== confirmPw) {
+        errEl.textContent = "Passwords do not match.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      const btn = $("redeem-reset-submit-btn");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/auth/reset-password", {
+          method: "POST",
+          body: JSON.stringify({
+            token: $("redeem-reset-token").value.trim(),
+            password: pw,
+          }),
+        });
+        state.account = res.account;
+        state.audits = res.audits || [];
+        state.leads = res.leads || [];
+        renderAccountUI();
+        renderHistory();
+        $("reset-dialog").close();
+        window.history.replaceState({}, "", "/");
+        showBanner(`Password reset complete! Signed in as ${state.account.email} (${state.account.limits.name}).`, "success");
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    window._openTokenResetDialog = (token) => {
+      $("redeem-reset-token").value = token;
+      $("redeem-new-password").value = "";
+      $("redeem-confirm-password").value = "";
+      showResetMode("token");
+      $("reset-dialog").showModal();
+    };
 
     $("auth-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -945,6 +1084,7 @@
     setupDialog("checkout-dialog");
     setupDialog("account-dialog");
     setupDialog("auth-dialog");
+    setupDialog("reset-dialog");
   }
 
   /* ---------------- Bootstrap ---------------- */
@@ -959,6 +1099,7 @@
       state.plans = data.plans;
       state.billing = data.billing;
       state.database = data.database || { engine: "sqlite", persistent: false };
+      state.mailer = data.mailer || { configured: false, provider: "none", has_admin_reset_key: false };
       state.samples = data.samples || [];
       state.audits = data.audits || [];
       state.leads = data.leads || [];
@@ -970,9 +1111,11 @@
       renderAccountUI();
       renderHistory();
 
-      // Handle Stripe redirect query feedback & immediate session verification
+      // Handle password reset link (?reset_token=...)
       const params = new URLSearchParams(window.location.search);
-      if (params.get("checkout") === "success") {
+      if (params.get("reset_token") && typeof window._openTokenResetDialog === "function") {
+        window._openTokenResetDialog(params.get("reset_token"));
+      } else if (params.get("checkout") === "success") {
         const sid = params.get("session_id");
         if (sid) {
           try {

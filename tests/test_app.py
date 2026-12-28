@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 
 from audit_engine import SAMPLE_SITES, analyze_html
 from billing import verify_stripe_signature
-from db import init_db
+from db import create_password_reset_token, init_db
 from server import STATIC_DIR, make_handler
 
 
@@ -237,6 +237,89 @@ class SitePulseTests(unittest.TestCase):
         logged = json.loads(raw)
         self.assertEqual(logged["account"]["plan"], "pro")
         self.assertEqual(logged["audits"][0]["id"], audit_id)
+
+    def test_password_reset_token_and_admin_recovery_flow(self) -> None:
+        # Register an account with initial password
+        self._req("GET", "/api/bootstrap")
+        status, _, _ = self._req(
+            "POST",
+            "/api/auth/register",
+            {"email": "resetme@sitepulse.test", "password": "oldpassword123"},
+        )
+        self.assertEqual(status, 200)
+        self._req("POST", "/api/auth/logout", {})
+
+        # Create a 1-time reset token directly via db helper and redeem via HTTP
+        created = create_password_reset_token("resetme@sitepulse.test", db_path=self.db_path)
+        self.assertIsNotNone(created)
+        raw_token, _ = created
+
+        # Redeem with valid new password -> succeeds and signs user in
+        status, _, raw = self._req(
+            "POST",
+            "/api/auth/reset-password",
+            {"token": raw_token, "password": "brandnewpassword456"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["account"]["email"], "resetme@sitepulse.test")
+
+        # Reusing the same token must fail (single-use)
+        status, _, _ = self._req(
+            "POST",
+            "/api/auth/reset-password",
+            {"token": raw_token, "password": "thirdpassword789"},
+        )
+        self.assertEqual(status, 400)
+
+        # Old password rejected, new password works
+        self._req("POST", "/api/auth/logout", {})
+        status, _, _ = self._req(
+            "POST",
+            "/api/auth/login",
+            {"email": "resetme@sitepulse.test", "password": "oldpassword123"},
+        )
+        self.assertEqual(status, 401)
+        status, _, _ = self._req(
+            "POST",
+            "/api/auth/login",
+            {"email": "resetme@sitepulse.test", "password": "brandnewpassword456"},
+        )
+        self.assertEqual(status, 200)
+
+        # Admin Recovery Key flow (for instant owner unlock without SMTP)
+        os.environ["ADMIN_EMAILS"] = "resetme@sitepulse.test"
+        os.environ["ADMIN_RESET_KEY"] = "super-secret-recovery-key-99"
+        try:
+            self._req("POST", "/api/auth/logout", {})
+            # Wrong key rejected
+            status, _, _ = self._req(
+                "POST",
+                "/api/auth/admin-reset",
+                {
+                    "email": "resetme@sitepulse.test",
+                    "recovery_key": "wrong-key-attempt",
+                    "password": "recoveredpassword999",
+                },
+            )
+            self.assertEqual(status, 403)
+
+            # Right key succeeds and preserves Agency access
+            status, _, raw = self._req(
+                "POST",
+                "/api/auth/admin-reset",
+                {
+                    "email": "resetme@sitepulse.test",
+                    "recovery_key": "super-secret-recovery-key-99",
+                    "password": "recoveredpassword999",
+                },
+            )
+            self.assertEqual(status, 200)
+            acct = json.loads(raw)["account"]
+            self.assertEqual(acct["plan"], "agency")
+            self.assertEqual(acct["email"], "resetme@sitepulse.test")
+        finally:
+            os.environ.pop("ADMIN_EMAILS", None)
+            os.environ.pop("ADMIN_RESET_KEY", None)
 
     def test_admin_email_gets_free_agency_access_after_registering(self) -> None:
         os.environ["ADMIN_EMAILS"] = "founder@sitepulse.test"

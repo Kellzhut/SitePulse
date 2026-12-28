@@ -215,6 +215,20 @@ def init_db(db_path: Path | None = None) -> None:
                 CREATE INDEX IF NOT EXISTS idx_leads_account_time
                 ON leads (account_id, created_at DESC)
                 """,
+                """
+                CREATE TABLE IF NOT EXISTS password_resets (
+                    id TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    expires_at BIGINT NOT NULL,
+                    used_at BIGINT,
+                    created_at BIGINT NOT NULL
+                )
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS idx_password_resets_account
+                ON password_resets (account_id, created_at DESC)
+                """,
             ]
             for stmt in statements:
                 conn.execute(stmt)
@@ -269,6 +283,19 @@ def init_db(db_path: Path | None = None) -> None:
                     ON leads(account_id, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_accounts_stripe_customer
                     ON accounts(stripe_customer_id);
+
+                CREATE TABLE IF NOT EXISTS password_resets (
+                    id TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    token_hash TEXT UNIQUE NOT NULL,
+                    expires_at INTEGER NOT NULL,
+                    used_at INTEGER,
+                    created_at INTEGER NOT NULL,
+                    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_password_resets_account
+                    ON password_resets(account_id, created_at DESC);
                 """
             )
             # Safe migration for existing SQLite databases created before password_hash existed
@@ -426,6 +453,138 @@ def authenticate_account(email: str, password: str, db_path: Path | None = None)
         )
         conn.commit()
         refreshed = _fetchone(conn, is_pg, "SELECT * FROM accounts WHERE id = ?", (row["id"],))
+        return _hydrate_account(conn, is_pg, refreshed) if refreshed else None
+    finally:
+        conn.close()
+
+
+def _hash_reset_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def create_password_reset_token(
+    email: str,
+    *,
+    ttl_seconds: int = 1800,
+    db_path: Path | None = None,
+) -> tuple[str, dict[str, Any]] | None:
+    """Create a single-use, 30-minute expiring password reset token for an existing email account."""
+    clean_email = email.strip().lower()[:180]
+    if not clean_email:
+        return None
+    conn, is_pg = _connect(db_path)
+    try:
+        acct = _fetchone(
+            conn,
+            is_pg,
+            "SELECT * FROM accounts WHERE LOWER(email) = ? ORDER BY (CASE WHEN password_hash <> '' THEN 0 ELSE 1 END), updated_at DESC LIMIT 1",
+            (clean_email,),
+        )
+        if not acct:
+            return None
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = _hash_reset_token(raw_token)
+        now = int(time.time())
+        reset_id = f"rst_{secrets.token_hex(8)}"
+        conn.execute(
+            _q(
+                """
+                INSERT INTO password_resets (id, account_id, token_hash, expires_at, used_at, created_at)
+                VALUES (?, ?, ?, ?, NULL, ?)
+                """,
+                is_pg,
+            ),
+            (reset_id, acct["id"], token_hash, now + ttl_seconds, now),
+        )
+        conn.commit()
+        return raw_token, _hydrate_account(conn, is_pg, acct)
+    finally:
+        conn.close()
+
+
+def redeem_password_reset_token(
+    raw_token: str,
+    new_password: str,
+    db_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Validate a single-use reset token, update password_hash, rotate session_token, and return the account."""
+    token_str = (raw_token or "").strip()
+    if not token_str:
+        return None
+    token_hash = _hash_reset_token(token_str)
+    now = int(time.time())
+    conn, is_pg = _connect(db_path)
+    try:
+        row = _fetchone(
+            conn,
+            is_pg,
+            "SELECT * FROM password_resets WHERE token_hash = ? LIMIT 1",
+            (token_hash,),
+        )
+        if not row or row.get("used_at") is not None or int(row["expires_at"]) < now:
+            return None
+
+        pw_hash = hash_password(new_password)
+        new_session = secrets.token_urlsafe(24)
+        conn.execute(
+            _q("UPDATE password_resets SET used_at = ? WHERE id = ?", is_pg),
+            (now, row["id"]),
+        )
+        conn.execute(
+            _q(
+                "UPDATE accounts SET password_hash = ?, session_token = ?, updated_at = ? WHERE id = ?",
+                is_pg,
+            ),
+            (pw_hash, new_session, now, row["account_id"]),
+        )
+        conn.commit()
+        acct = _fetchone(conn, is_pg, "SELECT * FROM accounts WHERE id = ?", (row["account_id"],))
+        return _hydrate_account(conn, is_pg, acct) if acct else None
+    finally:
+        conn.close()
+
+
+def admin_reset_password(
+    email: str,
+    new_password: str,
+    db_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Directly reset an account's password (caller must verify ADMIN_RESET_KEY first)."""
+    clean_email = email.strip().lower()[:180]
+    now = int(time.time())
+    conn, is_pg = _connect(db_path)
+    try:
+        acct = _fetchone(
+            conn,
+            is_pg,
+            "SELECT * FROM accounts WHERE LOWER(email) = ? ORDER BY updated_at DESC LIMIT 1",
+            (clean_email,),
+        )
+        pw_hash = hash_password(new_password)
+        new_session = secrets.token_urlsafe(24)
+        if acct:
+            conn.execute(
+                _q(
+                    "UPDATE accounts SET password_hash = ?, session_token = ?, updated_at = ? WHERE id = ?",
+                    is_pg,
+                ),
+                (pw_hash, new_session, now, acct["id"]),
+            )
+            target_id = acct["id"]
+        else:
+            target_id = f"acct_{secrets.token_hex(8)}"
+            conn.execute(
+                _q(
+                    """
+                    INSERT INTO accounts (id, session_token, email, password_hash, plan, billing_cycle, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, 'free', 'monthly', ?, ?)
+                    """,
+                    is_pg,
+                ),
+                (target_id, new_session, clean_email, pw_hash, now, now),
+            )
+        conn.commit()
+        refreshed = _fetchone(conn, is_pg, "SELECT * FROM accounts WHERE id = ?", (target_id,))
         return _hydrate_account(conn, is_pg, refreshed) if refreshed else None
     finally:
         conn.close()

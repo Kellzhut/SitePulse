@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import mimetypes
 import os
@@ -11,7 +12,7 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 from audit_engine import SAMPLE_SITES, analyze_html, apply_plan_gating, fetch_url_for_audit
 from billing import (
@@ -24,18 +25,22 @@ from billing import (
 )
 from db import (
     PLAN_LIMITS,
+    admin_reset_password,
     authenticate_account,
+    create_password_reset_token,
     db_backend_status,
     get_audit,
     get_or_create_account,
     init_db,
     list_audits,
     list_leads,
+    redeem_password_reset_token,
     register_account,
     save_audit,
     save_lead,
     update_account,
 )
+from mailer import mailer_status, send_password_reset_email
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -187,6 +192,7 @@ def make_handler(db_path: Path | None = None):
                         "service": "sitepulse",
                         "billing": stripe_status(),
                         "database": db_backend_status(db_path),
+                        "mailer": mailer_status(),
                     },
                 )
                 return
@@ -209,6 +215,7 @@ def make_handler(db_path: Path | None = None):
                     "plans": PLAN_LIMITS,
                     "billing": stripe_status(),
                     "database": db_backend_status(db_path),
+                    "mailer": mailer_status(),
                     "samples": samples,
                     "audits": list_audits(acct["id"], limit=20, db_path=db_path),
                     "leads": list_leads(acct["id"], limit=50, db_path=db_path),
@@ -337,6 +344,109 @@ def make_handler(db_path: Path | None = None):
                         "leads": [],
                     },
                     set_session=fresh["session_token"],
+                )
+                return
+
+            if path == "/api/auth/forgot-password":
+                email = str(body.get("email", "")).strip()
+                if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+                    self._send_json(400, {"error": "Please enter a valid email address."}, set_session=cookie_out)
+                    return
+                m_status = mailer_status()
+                if not m_status["configured"]:
+                    self._send_json(
+                        503,
+                        {
+                            "error": (
+                                "Password reset email delivery isn't configured yet on this server. "
+                                "Site owners can add RESEND_API_KEY (or SMTP settings) in Render for automatic reset emails, "
+                                "or use Founder Recovery Key below."
+                            ),
+                            "mailer_unconfigured": True,
+                        },
+                        set_session=cookie_out,
+                    )
+                    return
+                created = create_password_reset_token(email, db_path=db_path)
+                if created:
+                    raw_token, _ = created
+                    reset_url = f"{self._base_url()}/?reset_token={quote(raw_token, safe='')}"
+                    try:
+                        send_password_reset_email(to_email=email, reset_url=reset_url)
+                    except Exception as exc:
+                        self._send_json(502, {"error": f"Could not send reset email: {exc}"}, set_session=cookie_out)
+                        return
+                # Always return a uniform response to prevent email enumeration
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "message": "If an account exists for that email, a password reset link has been sent (check spam/promotions too).",
+                    },
+                    set_session=cookie_out,
+                )
+                return
+
+            if path == "/api/auth/reset-password":
+                token = str(body.get("token", "")).strip()
+                new_password = str(body.get("password", ""))
+                if not token:
+                    self._send_json(400, {"error": "Missing password reset token."}, set_session=cookie_out)
+                    return
+                if len(new_password) < 8:
+                    self._send_json(400, {"error": "New password must be at least 8 characters long."}, set_session=cookie_out)
+                    return
+                updated = redeem_password_reset_token(token, new_password, db_path=db_path)
+                if not updated:
+                    self._send_json(
+                        400,
+                        {"error": "This password reset link is invalid or has expired. Please request a new one."},
+                        set_session=cookie_out,
+                    )
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "account": _sanitize_account(updated),
+                        "audits": list_audits(updated["id"], limit=20, db_path=db_path),
+                        "leads": list_leads(updated["id"], limit=50, db_path=db_path),
+                    },
+                    set_session=updated["session_token"],
+                )
+                return
+
+            if path == "/api/auth/admin-reset":
+                configured_key = os.environ.get("ADMIN_RESET_KEY", "").strip()
+                if len(configured_key) < 12:
+                    self._send_json(
+                        503,
+                        {"error": "ADMIN_RESET_KEY (12+ chars) is not configured in the server environment."},
+                        set_session=cookie_out,
+                    )
+                    return
+                provided_key = str(body.get("recovery_key", "")).strip()
+                if not provided_key or not hmac.compare_digest(provided_key, configured_key):
+                    self._send_json(403, {"error": "Invalid recovery key."}, set_session=cookie_out)
+                    return
+                email = str(body.get("email", "")).strip()
+                new_password = str(body.get("password", ""))
+                if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+                    self._send_json(400, {"error": "Please enter a valid email address."}, set_session=cookie_out)
+                    return
+                if len(new_password) < 8:
+                    self._send_json(400, {"error": "New password must be at least 8 characters long."}, set_session=cookie_out)
+                    return
+                updated = admin_reset_password(email, new_password, db_path=db_path)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "account": _sanitize_account(updated),
+                        "audits": list_audits(updated["id"], limit=20, db_path=db_path),
+                        "leads": list_leads(updated["id"], limit=50, db_path=db_path),
+                    },
+                    set_session=updated["session_token"],
                 )
                 return
 

@@ -493,6 +493,22 @@ def get_account_by_id(account_id: str, db_path: Path | None = None) -> dict[str,
         conn.close()
 
 
+def get_account_by_stripe_customer(stripe_customer_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
+    if not stripe_customer_id:
+        return None
+    conn, is_pg = _connect(db_path)
+    try:
+        row = _fetchone(
+            conn,
+            is_pg,
+            "SELECT * FROM accounts WHERE stripe_customer_id = ? ORDER BY updated_at DESC LIMIT 1",
+            (stripe_customer_id,),
+        )
+        return _hydrate_account(conn, is_pg, row) if row else None
+    finally:
+        conn.close()
+
+
 def update_account_by_stripe_customer(
     stripe_customer_id: str,
     *,

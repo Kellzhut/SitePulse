@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from db import PLAN_LIMITS, update_account, update_account_by_stripe_customer
+from db import PLAN_LIMITS, get_account_by_stripe_customer, update_account, update_account_by_stripe_customer
 
 
 def load_dotenv(env_path: Path | None = None) -> None:
@@ -246,8 +246,37 @@ def verify_stripe_signature(payload: bytes, sig_header: str, webhook_secret: str
     return any(hmac.compare_digest(expected, sig) for sig in signatures)
 
 
+def _plan_from_price_id(price_id: str) -> tuple[str | None, str | None]:
+    """Reverse-lookup (plan, billing_cycle) from configured STRIPE_PRICE_ID_* env vars."""
+    pid = (price_id or "").strip()
+    if not pid:
+        return None, None
+    mapping = [
+        ("STRIPE_PRICE_ID_PRO_MONTHLY", "pro", "monthly"),
+        ("STRIPE_PRICE_ID_PRO_ANNUAL", "pro", "annual"),
+        ("STRIPE_PRICE_ID_AGENCY_MONTHLY", "agency", "monthly"),
+        ("STRIPE_PRICE_ID_AGENCY_ANNUAL", "agency", "annual"),
+    ]
+    for env_key, plan, cycle in mapping:
+        if os.environ.get(env_key, "").strip() == pid:
+            return plan, cycle
+    return None, None
+
+
+def _extract_invoice_price_id(invoice_obj: dict[str, Any]) -> str:
+    lines = (invoice_obj.get("lines") or {}).get("data") or []
+    for line in lines:
+        price = line.get("price") or {}
+        if isinstance(price, dict) and price.get("id"):
+            return str(price["id"])
+        pricing = (line.get("pricing") or {}).get("price_details") or {}
+        if isinstance(pricing, dict) and pricing.get("price"):
+            return str(pricing["price"])
+    return ""
+
+
 def handle_stripe_webhook(payload: bytes, sig_header: str, db_path: Path | None = None) -> dict[str, Any]:
-    """Verify and process Stripe subscription lifecycle webhook events."""
+    """Verify and process Stripe subscription & invoice lifecycle webhook events."""
     webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "").strip()
     if not webhook_secret:
         raise RuntimeError("STRIPE_WEBHOOK_SECRET is not configured on the server.")
@@ -277,6 +306,58 @@ def handle_stripe_webhook(payload: bytes, sig_header: str, db_path: Path | None 
                 db_path=db_path,
             )
             return {"handled": True, "event": event_type, "account_id": account_id, "plan": plan}
+
+    elif event_type == "invoice.paid":
+        customer_id = obj.get("customer") or ""
+        sub_id = obj.get("subscription") or ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription") or ""
+        if customer_id:
+            price_id = _extract_invoice_price_id(obj)
+            plan, cycle = _plan_from_price_id(price_id)
+            existing = get_account_by_stripe_customer(customer_id, db_path=db_path)
+            resolved_plan = plan or (existing["plan"] if existing and existing["plan"] in ("pro", "agency") else "pro")
+            if existing:
+                update_account(
+                    existing["id"],
+                    plan=resolved_plan,
+                    billing_cycle=cycle or existing.get("billing_cycle") or "monthly",
+                    stripe_subscription_id=sub_id or existing.get("stripe_subscription_id") or "",
+                    db_path=db_path,
+                )
+                return {"handled": True, "event": event_type, "customer": customer_id, "plan": resolved_plan}
+
+    elif event_type == "invoice.payment_failed":
+        customer_id = obj.get("customer") or ""
+        next_attempt = obj.get("next_payment_attempt")
+        if customer_id:
+            if next_attempt is None:
+                # All Stripe automatic retries exhausted — downgrade access cleanly
+                update_account_by_stripe_customer(customer_id, plan="free", stripe_subscription_id="", db_path=db_path)
+                return {"handled": True, "event": event_type, "downgraded_customer": customer_id}
+            return {"handled": True, "event": event_type, "customer": customer_id, "action": "retry_pending"}
+
+    elif event_type == "customer.subscription.updated":
+        customer_id = obj.get("customer") or ""
+        sub_id = obj.get("id") or ""
+        sub_status = (obj.get("status") or "").lower()
+        if customer_id:
+            if sub_status in ("active", "trialing"):
+                items = (obj.get("items") or {}).get("data") or []
+                price_id = ((items[0].get("price") or {}).get("id") or "") if items else ""
+                plan, cycle = _plan_from_price_id(price_id)
+                existing = get_account_by_stripe_customer(customer_id, db_path=db_path)
+                if existing:
+                    resolved_plan = plan or (existing["plan"] if existing["plan"] in ("pro", "agency") else "pro")
+                    update_account(
+                        existing["id"],
+                        plan=resolved_plan,
+                        billing_cycle=cycle or existing.get("billing_cycle") or "monthly",
+                        stripe_subscription_id=sub_id,
+                        db_path=db_path,
+                    )
+                    return {"handled": True, "event": event_type, "customer": customer_id, "plan": resolved_plan}
+            elif sub_status in ("canceled", "unpaid", "incomplete_expired", "paused"):
+                update_account_by_stripe_customer(customer_id, plan="free", stripe_subscription_id="", db_path=db_path)
+                return {"handled": True, "event": event_type, "downgraded_customer": customer_id}
 
     elif event_type in ("customer.subscription.deleted", "customer.subscription.paused"):
         customer_id = obj.get("customer", "")

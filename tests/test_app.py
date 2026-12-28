@@ -307,8 +307,50 @@ class SitePulseTests(unittest.TestCase):
             # Account is now upgraded to Agency!
             status, _, raw = self._req("GET", "/api/bootstrap")
             self.assertEqual(json.loads(raw)["account"]["plan"], "agency")
+
+            # invoice.payment_failed with final failure (next_payment_attempt=None) downgrades to free
+            fail_event = {
+                "type": "invoice.payment_failed",
+                "data": {"object": {"customer": "cus_test_999", "next_payment_attempt": None}},
+            }
+            fail_payload = json.dumps(fail_event).encode("utf-8")
+            fail_sig = hmac.new(secret.encode(), f"{ts}.".encode() + fail_payload, hashlib.sha256).hexdigest()
+            status, _, _ = self._req(
+                "POST",
+                "/api/webhooks/stripe",
+                body=fail_payload,
+                headers={"Content-Type": "application/json", "Stripe-Signature": f"t={ts},v1={fail_sig}"},
+            )
+            self.assertEqual(status, 200)
+            status, _, raw = self._req("GET", "/api/bootstrap")
+            self.assertEqual(json.loads(raw)["account"]["plan"], "free")
+
+            # invoice.paid restores Pro plan using price ID mapping
+            os.environ["STRIPE_PRICE_ID_PRO_MONTHLY"] = "price_test_pro_m"
+            paid_event = {
+                "type": "invoice.paid",
+                "data": {
+                    "object": {
+                        "customer": "cus_test_999",
+                        "subscription": "sub_test_999",
+                        "lines": {"data": [{"price": {"id": "price_test_pro_m"}}]},
+                    }
+                },
+            }
+            paid_payload = json.dumps(paid_event).encode("utf-8")
+            paid_sig = hmac.new(secret.encode(), f"{ts}.".encode() + paid_payload, hashlib.sha256).hexdigest()
+            status, _, _ = self._req(
+                "POST",
+                "/api/webhooks/stripe",
+                body=paid_payload,
+                headers={"Content-Type": "application/json", "Stripe-Signature": f"t={ts},v1={paid_sig}"},
+            )
+            self.assertEqual(status, 200)
+            status, _, raw = self._req("GET", "/api/bootstrap")
+            self.assertEqual(json.loads(raw)["account"]["plan"], "pro")
         finally:
             os.environ.pop("STRIPE_WEBHOOK_SECRET", None)
+            os.environ.pop("STRIPE_PRICE_ID_PRO_MONTHLY", None)
 
 
 if __name__ == "__main__":

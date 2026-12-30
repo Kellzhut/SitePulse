@@ -1,0 +1,9 @@
+{
+  "install": "python3 -m pip install --no-input -r requirements.txt",
+  "terminals": [
+    {
+      "name": "SitePulse Server",
+      "command": "python3 server.py"
+    }
+  ]
+}
